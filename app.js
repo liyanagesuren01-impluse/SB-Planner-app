@@ -1,5 +1,5 @@
 'use strict';
-// SB Planner phone app: tasks, budget summary and staff ratios.
+// SB Planner phone app: scoreboard, tasks, budget summary and staff ratios.
 // Every rule about who sees or changes what is checked by the database; what is hidden here is only for tidiness.
 const C = window.APP_CONFIG || {}, KEY = 'sb-app-session:' + C.url.replace(/^https?:\/\//, '').split('.')[0], VIEWK = 'sb-app-view';
 const $ = s => document.querySelector(s), esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -39,29 +39,29 @@ async function api(path, o = {}) {
   return j;
 }
 const get = p => api('/rest/v1/' + p), rpc = (f, a) => api('/rest/v1/rpc/' + f, { method: 'POST', body: JSON.stringify(a || {}) });
-function signOut() { const s = Auth.get(); if (s) fetch(`${C.url}/auth/v1/logout?scope=local`, { method: 'POST', headers: { apikey: C.key, Authorization: 'Bearer ' + s.at } }).catch(() => {}); Auth.set(null); D = null; S.view = 'tasks'; if (dlg.open) dlg.close(); render(); }
+function signOut() { const s = Auth.get(); if (s) fetch(`${C.url}/auth/v1/logout?scope=local`, { method: 'POST', headers: { apikey: C.key, Authorization: 'Bearer ' + s.at } }).catch(() => {}); Auth.set(null); D = null; S.view = ''; if (dlg.open) dlg.close(); render(); }
 
 // ---------- State ----------
 let D = null; // what the database sent
-const S = { view: 'tasks', by: 'due', rg: '', un: '', pct: false, fig: 'bud', rb: 'i', eb: 'u', red: false, d: null, err: '', off: false };
-try { const v = JSON.parse(localStorage.getItem(VIEWK) || '{}'); ['by', 'eb', 'fig', 'rb'].forEach(k => { if (v[k]) S[k] = v[k]; }); } catch (e) { /* first use */ }
+const S = { view: '', by: 'due', rg: '', un: '', pct: false, fig: 'bud', rb: 'i', eb: 'u', red: false, d: null, err: '', off: false };
+try { const v = JSON.parse(localStorage.getItem(VIEWK) || '{}'); ['by', 'eb', 'fig', 'rb', 'lang'].forEach(k => { if (v[k]) S[k] = v[k]; }); } catch (e) { /* first use */ }
 async function load() {
   const me = (await rpc('app_me'))[0] || null;
   if (!me) { D = { me: null }; S.off = false; return render(); }
   const office = !['bm', 'rm'].includes(me.role), m0 = ymOff(-2), m1 = ymOff(3), done = addDays(today(), -60);
-  const [tasks, logs, files, units, figs, effs, weeks, rms, st, people, bps] = await Promise.all([
+  const [tasks, logs, files, units, figs, effs, weeks, rms, st, people, bps, score] = await Promise.all([
     get(`tm_tasks?select=*&or=(status.neq.completed,completed_at.gte.${done})&order=due_date.asc,created_at.asc`), get('tm_log?select=*&kind=in.(remark,blocked,return,submit,approve,reported)&order=id.desc').then(l => l.reverse()), get('tm_files?select=*&order=created_at.asc'),
-    get('app_units?select=*&order=sort.asc'), get(`app_fig?select=*&ym=gte.${m0}&ym=lte.${m1}`), get(`app_eff?select=*&ym=eq.${ymOff(-1)}`), get(`app_week?select=*&ym=eq.${ymOff(0)}&order=from_day.asc`), get(`app_rm?select=*&ym=eq.${ymOff(-1)}`), get('app_state?select=at'), office ? rpc('tm_people') : [], rpc('tm_bpeople_list')]);
+    get('app_units?select=*&order=sort.asc'), get(`app_fig?select=*&ym=gte.${m0}&ym=lte.${m1}`), get(`app_eff?select=*&ym=eq.${ymOff(-1)}`), get(`app_week?select=*&ym=eq.${ymOff(0)}&order=from_day.asc`), get(`app_rm?select=*&ym=eq.${ymOff(-1)}`), get('app_state?select=at'), office ? rpc('tm_people') : [], rpc('tm_bpeople_list'), ['director', 'exec', 'ops', 'bm', 'rm'].includes(me.role) ? get('app_score?select=*').catch(() => []) : []]);
   const F = {}; figs.forEach(f => { F[`${f.scope}|${f.ym}|${f.kind}`] = f.lines; });
   tasks.forEach(t => { const u = units.find(x => x.id === t.branch_id); if (u && t.branch_name && t.branch_name !== u.name) { t.title = t.title.split(t.branch_name).join(u.name); t.branch_name = u.name; } }); // a renamed branch: old titles show its present name
-  D = { me, tasks, logs, files, units, F, effs, weeks, rms, at: st[0] && st[0].at, people, bps, regions: [...new Map(units.map(u => [u.region_id, u.region_name]))] };
+  D = { me, tasks, logs, files, units, F, effs, weeks, rms, score, at: st[0] && st[0].at, people, bps, regions: [...new Map(units.map(u => [u.region_id, u.region_name]))] };
   S.off = false; render();
 }
 async function refresh(quiet) { try { await load(); } catch (e) { if (!Auth.get()) return; S.off = true; if (D) { strip(); if (!quiet) toast(e.message); } else { S.err = e.message; render(); } } }
 
 // ---------- Who may do what ----------
 const role = () => D.me.role, isRM = () => ['bm', 'rm'].includes(role()), isM = () => ['director', 'exec', 'ops'].includes(role());
-const seesBud = () => ['director', 'exec', 'ops', 'accountant', 'rm'].includes(role()), seesEff = () => ['director', 'exec', 'ops', 'accountant', 'hr', 'rm'].includes(role());
+const seesBud = () => ['director', 'exec', 'ops', 'accountant', 'rm'].includes(role()), seesScore = () => ['director', 'exec', 'ops', 'bm', 'rm'].includes(role()), seesEff = () => ['director', 'exec', 'ops', 'accountant', 'hr', 'rm'].includes(role());
 const canUpd = t => isRM() ? true : t.assign_type === 'staff' ? t.assignee === D.me.email : ['ops', 'director'].includes(role());
 const mine = t => isRM() ? true : t.assign_type === 'staff' ? t.assignee === D.me.email : role() === 'ops';
 const uOf = id => D.units.find(u => u.id === id), bp = id => D.bps.find(p => p.id === id);
@@ -77,7 +77,7 @@ const tone = t => !open(t) ? '' : left(t.due_date) < 0 ? 'red' : left(t.due_date
 const dueT = t => { const d = left(t.due_date); return t.status === 'completed' ? 'Done' : sent(t) ? 'Waiting to be confirmed' : d < 0 ? `${-d} day${d < -1 ? 's' : ''} late` : d === 0 ? 'Due today' : d === 1 ? 'Due tomorrow' : `Due ${nice(t.due_date)}`; };
 
 // ---------- Screens ----------
-const I = { tasks: '<path d="M4 6l2 2 3-4M4 14l2 2 3-4M12 6h8M12 14h8M12 20h8"/>', team: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 4.500a3.500 3.500 0 010 7M18 14.500c2 .8 3.200 2.600 3.500 5.500"/>', add: '<path d="M12 5v14M5 12h14"/>', bud: '<path d="M5 3h14v18H5zM9 8h6M9 12h6M9 16h3"/>', fig: '<path d="M4 20h16M6 20v-7h3v7M11 20V5h3v15M16 20v-10h3v10"/>', eff: '<path d="M19 5L5 19M7.5 9.5a2 2 0 100-4 2 2 0 000 4zM16.5 18.5a2 2 0 100-4 2 2 0 000 4z"/>', done: '<path d="M4 12l5 5L20 6"/>', me: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>' };
+const I = { score: '<path d="M4 18a8 8 0 1116 0M12 18l4-6M4 18h16"/>', tasks: '<path d="M4 6l2 2 3-4M4 14l2 2 3-4M12 6h8M12 14h8M12 20h8"/>', team: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.5-4 3-6 6.500-6s6 2 6.500 6M16 4.500a3.500 3.500 0 010 7M18 14.500c2 .8 3.200 2.600 3.500 5.500"/>', add: '<path d="M12 5v14M5 12h14"/>', bud: '<path d="M5 3h14v18H5zM9 8h6M9 12h6M9 16h3"/>', fig: '<path d="M4 20h16M6 20v-7h3v7M11 20V5h3v15M16 20v-10h3v10"/>', eff: '<path d="M19 5L5 19M7.5 9.5a2 2 0 100-4 2 2 0 000 4zM16.5 18.5a2 2 0 100-4 2 2 0 000 4z"/>', done: '<path d="M4 12l5 5L20 6"/>', me: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1-5 4-7 8-7s7 2 8 7"/>' };
 const ic = k => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${I[k]}</svg>`;
 const strip = () => { $('#strip').innerHTML = (C.test ? '<div class="pre"><b>Test copy</b><span>Figures are made up</span></div>' : '') + (S.off ? '<div class="off">No connection. Showing what was last loaded.</div>' : ''); };
 const head = (h, p, n) => { $('#top').innerHTML = `${D && D.me ? `<button class="me" data-a="me" aria-label="Account: ${esc(D.me.name)}">${ic('me')}</button>` : ''}<h1>${h}</h1>${p ? `<p>${p}</p>` : ''}${n ? `<div class="sum${/^.?Rs/.test(n[0][0]) ? ' rs' : ''}">${n.map(([v, l, hot]) => `<div class="${hot ? 'hot' : ''}"><b>${v}</b><span>${l}</span></div>`).join('')}</div>` : ''}`; };
@@ -97,7 +97,72 @@ function scope() { // regional managers only ever receive their own region
   const bs = `<div class="scroll">${btn(!un, 'un', '', rm ? 'My region' : 'All branches')}${rs.map(u => btn(un === u, 'un', u.id, esc(u.name) + (u.opens ? `<small>${ml(u.opens)}</small>` : ''))).join('')}</div>`;
   return { un, us, grp, key: un ? 'u:' + un.id : grp ? 'g' : 'r:' + S.rg, ttl: un ? uName(un.id) : grp ? 'All branches' : (D.regions.find(r => r[0] === S.rg) || ['', ''])[1], tabs: rm ? bs : `<div class="scroll">${btn(grp, 'rg', '', 'Group')}${D.regions.map(r => btn(S.rg === r[0], 'rg', r[0], esc(r[1]))).join('')}</div>${grp ? '' : bs}` };
 }
+// ---------- Scoreboard ----------
+// The figures come from the planner; here they get their colours, the days late and the tasks. Managers see it in Sinhala, or English if they choose.
+const SW = { // [English, Sinhala]
+  ttl: ['Scoreboard', 'ලකුණු පුවරුව'], red: ['need action', 'ක්‍රියා කරන්න'], amb: ['to watch', 'අවධානයෙන්'], late: ['late entries', 'ප්‍රමාද දත්ත'], act: ['Act on these first', 'මුලින්ම මේවා බලන්න'], watch: ['Watch', 'අවධානයෙන් සිටින්න'], fine: ['Nothing is off track.', 'සියල්ල හොඳින්.'], br: ['Branches', 'ශාඛා'],
+  data: ['Data', 'දත්ත'], sale: ['Sales', 'විකුණුම්'], prof: ['Profit', 'ලාභය'], cost: ['Costs', 'වියදම්'], price: ['Prices', 'මිල'], task: ['Tasks', 'වැඩ'],
+  hData: ['Monthly figures entered', 'මාසික දත්ත'], hSale: ['Sales so far', 'මෙතෙක් විකුණුම්'], hProf: ['Profit against budget', 'අයවැයට සාපේක්ෂව ලාභය'], hCost: ['Costs as % of sales', 'විකුණුම් වලින් වියදම් %'], hPrice: ['Prices', 'මිල'], hTask: ['Late tasks', 'ප්‍රමාද වැඩ'],
+  actual: ['Actual', 'සත්‍ය'], budget: ['Budget', 'අයවැය'], bench: ['Benchmark', 'සම්මත'], diff: ['Difference', 'වෙනස'], sales: ['Sales', 'විකුණුම්'], pbt: ['Profit before tax', 'බදු පෙර ලාභය'], np: ['Net profit', 'ශුද්ධ ලාභය'],
+  why: ['What moved the profit', 'ලාභය වෙනස් වූයේ ඇයි'], g_sales: ['Sales volume', 'විකුණුම් ප්‍රමාණය'], g_cos: ['Raw material cost', 'අමු ද්‍රව්‍ය වියදම'], g_sscl: ['SSCL', 'SSCL බද්ද'], g_wastage: ['Wastage', 'නාස්තිය'], g_gaspack: ['Gas and packing', 'ගෑස් සහ ඇසුරුම්'], g_branchExp: ['Branch expenses', 'ශාඛා වියදම්'], g_prod: ['Production staff', 'නිෂ්පාදන සේවකයින්'], g_ss: ['Sales staff', 'විකුණුම් සේවකයින්'], g_inc: ['Incentives', 'දිරි දීමනා'], g_oh: ['Branch overheads', 'ශාඛා පොදු වියදම්'], g_xo: ['One-off and other costs', 'වෙනත් වියදම්'], g_back: ['Regional costs', 'ප්‍රාදේශීය වියදම්'], g_fin: ['Finance cost', 'මූල්‍ය වියදම්'],
+  r_cos: ['Raw material', 'අමු ද්‍රව්‍ය'], r_staff: ['Staff', 'සේවකයින්'], r_oh: ['Overheads', 'පොදු වියදම්'],
+  none: ['Not entered', 'ඇතුළත් කර නැත'], week: ['Only weekly figures', 'සතිපතා දත්ත පමණයි'], part: ['Not complete', 'සම්පූර්ණ නැත'], ok: ['Complete', 'සම්පූර්ණයි'], notdue: ['Not due yet', 'තව කල් ඇත'], noSale: ['No weekly sales entered', 'සතිපතා විකුණුම් ඇතුළත් කර නැත'], noProf: ['No finished month in the last 3 months', 'අවසන් කළ මාසයක් නැත'], noBud: ['No budget for this month', 'මෙම මාසයට අයවැයක් නැත'],
+  rmHi: ['Raw materials bought too high', 'වැඩි මිලට ගත් අමු ද්‍රව්‍ය'], spOut: ['Selling prices out of line', 'වෙනස් විකුණුම් මිල'], paid: ['Paid', 'ගෙවූ මිල'], ours: ['Our price', 'අපේ මිල'], others: ['Others', 'අනෙක් ශාඛා'], noRm: ['No purchase prices entered', 'ගැනුම් මිල ඇතුළත් කර නැත'], noSp: ['No selling prices entered', 'විකුණුම් මිල ඇතුළත් කර නැත'], prOk: ['Prices are in line with the other branches', 'මිල අනෙක් ශාඛා හා සමානයි'],
+  noTask: ['No late tasks', 'ප්‍රමාද වැඩ නැත'], est: ['Month end at this pace', 'මෙම වේගයෙන් මාසය අවසානයේ'], should: ['Should be by now', 'දැනට විය යුතු'], sofar: ['Sold so far', 'මෙතෙක් විකුණුම්'], inc: ['Incentives not paid', 'නොගෙවූ දිරි දීමනා'], missing: ['Empty', 'හිස්'], left: ['Left out of both columns, month not finished', 'මාසය අවසන් කර නැති නිසා ගණන් ගෙන නැත'], lastw: ['Sales often pick up in the last week.', 'අවසන් සතියේ විකුණුම් බොහෝ විට වැඩි වේ.'], all: ['Show all', 'සියල්ල පෙන්වන්න'], sent: ['Figures sent by the planner', 'දත්ත ලැබුණේ']
+};
+const siOn = () => isRM() && S.lang !== 'en', w = k => (SW[k] || [k, k])[siOn() ? 1 : 0], dLate = n => siOn() ? `දින ${n}ක් ප්‍රමාදයි` : `${n} day${n === 1 ? '' : 's'} late`;
+const RK = { red: 3, amb: 2, ok: 1, '': 0 }, worst = a => a.reduce((x, y) => RK[y] > RK[x] ? y : x, ''), rk = v => (v < 0 ? '−' : '') + 'Rs ' + (Math.abs(v) >= 1e6 ? (Math.abs(v) / 1e6).toFixed(2) + ' Mn' : Math.round(Math.abs(v) / 1000) + 'k'), my = m => `${ml(m)} ${m.slice(0, 4)}`;
+const lvl = (bad, al) => bad >= al[1] - 1e-9 ? 'red' : bad >= al[0] - 1e-9 ? 'amb' : 'ok'; // % worse than budget, by the planner's alert levels
+// One branch (or region, or the group): each measure's colour, and a sentence for whatever is not right.
+function judge(x) {
+  const L = x.lines, al = L.al || [5, 10], c = { data: '', sale: '', prof: '', cost: '', price: '', task: '' }, out = [], say = (k, st, t, v = 0) => { c[k] = worst([c[k], st]); if (st === 'red' || st === 'amb') out.push({ k, st, t, v, x }); }, nm = m => ml(m);
+  (L.ent || []).forEach(e => { const due = addDays(e.m + '-01', 40).slice(0, 8) + '05', d = -left(due); // a month's actuals are due by the 5th of the next
+    e.d = d; if (e.st === 'ok') return say('data', 'ok'); if (d > 0) say('data', d > 7 ? 'red' : 'amb', `${nm(e.m)}: ${w(e.st).toLowerCase()}, ${dLate(d)}`, d); });
+  const k = L.wk; if (k && k.b) { const day = +today().slice(8);
+    if (!k.s) { if (day >= 10) say('sale', 'amb', `${w('noSale')} (${nm(k.m)})`); }
+    else { const p = k.due ? (1 - k.s / k.due) * 100 : 0; say('sale', lvl(p, al), siOn() ? `${nm(k.m)} විකුණුම් ${rk(Math.abs(k.due - k.s))} ${k.s < k.due ? 'පසුපසින්' : 'ඉදිරියෙන්'}` : `${nm(k.m)} sales ${rk(Math.abs(k.due - k.s))} ${k.s < k.due ? 'behind' : 'ahead of'} the budget to date (${Math.round(k.s / k.due * 100)}%)`, k.due - k.s); } }
+  const p = L.pl; if (p && p.b) { const g = p.a.pbt - p.b.pbt, bad = g < -5000 ? (p.b.pbt ? -g / Math.abs(p.b.pbt) * 100 : 100) : 0, h = (p.gap || []).filter(z => z[1] < 0).sort((a, b) => a[1] - b[1])[0]; say('prof', lvl(bad, al), siOn() ? `${nm(p.m)} ලාභය අයවැයට වඩා ${rk(-g)} අඩුයි${h ? `. ප්‍රධාන හේතුව: ${w('g_' + h[0])} (${rk(-h[1])})` : ''}` : `${nm(p.m)} profit ${rk(-g)} below budget${h ? `. Main cause: ${w('g_' + h[0]).toLowerCase().replace('sscl', 'SSCL')} (${rk(-h[1])})` : ''}`, -g); }
+  (L.ra || []).forEach(([n, a, b, z]) => { const base = b || z; if (a == null || !base) return; const pts = a - base; say('cost', pts < .3 ? 'ok' : lvl(pts / base * 100, al), `${w('r_' + n)} ${a.toFixed(1)}%, ${w(b ? 'budget' : 'bench').toLowerCase()} ${base.toFixed(1)}%`, pts / 100 * p.a.sales); });
+  if (L.rm && L.rm.n) { const h = L.rm.hi; say('price', h.length ? h[0][3] >= 20 ? 'red' : 'amb' : 'ok', h.length ? `${esc(h[0][0])} +${h[0][3]}%${h.length > 1 ? `, +${h.length - 1 + L.rm.more}` : ''}` : ''); }
+  if (L.sp && L.sp.n) { const h = L.sp.out; say('price', h.length ? 'amb' : 'ok', h.length ? `${w('spOut')}: ${esc(h[0][0])} ${h[0][3] > 0 ? '+' : '−'}${Math.abs(h[0][3])}%` : ''); }
+  if (x.unit_id) { const T = D.tasks.filter(t => t.branch_id === x.unit_id && open(t)), lt = T.filter(t => left(t.due_date) < 0), mx = Math.max(0, ...lt.map(t => -left(t.due_date))); if (T.length || lt.length) say('task', lt.length ? mx > 7 ? 'red' : 'amb' : 'ok', siOn() ? `${w('hTask')} ${lt.length}, ${dLate(mx)}` : `${lt.length} late task${lt.length === 1 ? '' : 's'}, up to ${dLate(mx)}`, lt.length); x.lt = lt; }
+  return { x, c, out };
+}
+const KS = ['data', 'sale', 'prof', 'cost', 'price', 'task'], MK = { red: ['✕', 'needs action'], amb: ['!', 'watch'], ok: ['✓', 'fine'], '': ['–', 'nothing to judge yet'] }, dot = st => `<i class="dt ${st}" role="img" aria-label="${MK[st][1]}">${MK[st][0]}</i>`;
 const V = {
+  score() {
+    const rows = D.score.filter(x => x.kind === 'main'), bm = role() === 'bm', at = k => rows.find(x => x.scope === k);
+    const sc = bm ? null : scope(), un = bm ? rows[0] : sc.un ? at(sc.key) : null, me = un || (sc && at(sc.key)), lang = isRM() ? `<div class="seg">${btn(siOn(), 'lang', 'si', 'සිංහල')}${btn(!siOn(), 'lang', 'en', 'English')}</div>` : '';
+    if (!me) { head(w('ttl')); return lang + (sc ? sc.tabs : '') + '<p class="none">No figures yet. They come by themselves once the planner is opened.</p>'; }
+    const U = un ? [un] : rows.filter(x => x.unit_id && sc.us.some(u => u.id === x.unit_id)), J = U.map(judge), all = J.flatMap(j => j.out), n = st => all.filter(o => o.st === st).length, lateN = all.filter(o => o.k === 'data').length;
+    head(w('ttl'), esc(un ? un.name : sc.ttl), [[n('red'), w('red'), 1], [n('amb'), w('amb')], [lateN, w('late')]]);
+    const L = me.lines, p = L.pl, k = L.wk, h2 = (t, st) => `<h2 class="g">${st === undefined ? '' : dot(st) + ' '}${t}</h2>`, note = t => `<p class="m" style="margin-top:6px">${t}</p>`, jm = un ? J[0] : judge(me);
+    const line = (o, br) => { const tg = un ? 'div' : 'button'; return `<${tg} class="pp is"${un ? '' : ` data-a="go" data-v="${o.x.unit_id}"`}>${dot(o.st)}<span><strong>${br ? esc(o.x.name) : w(o.k)}</strong><span class="m">${o.t}</span></span></${tg}>`; };
+    const ord = (a, b) => RK[b.st] - RK[a.st] || (['prof', 'sale', 'cost', 'price', 'task', 'data'].indexOf(a.k) - ['prof', 'sale', 'cost', 'price', 'task', 'data'].indexOf(b.k)) || b.v - a.v;
+    // profit: actual against budget, then what moved it
+    const prof = () => { if (!p) return h2(w('hProf'), '') + note(w('noProf') + '.'); if (!p.b) return h2(`${w('hProf')}, ${my(p.m)}`, '') + note(w('noBud') + '.');
+      const t = f => `<tr class="${f === 'np' ? 'n' : ''}"><td>${w(f)}</td><td>${(p.a[f] / 1e6).toFixed(2).replace('-', '−')}</td><td>${(p.b[f] / 1e6).toFixed(2).replace('-', '−')}</td><td class="${p.a[f] < p.b[f] - 5000 ? 'neg' : ''}">${((p.a[f] - p.b[f]) / 1e6).toFixed(2).replace('-', '−')}</td></tr>`, G = (p.gap || []).slice().sort((a, b) => a[1] - b[1]), hurt = G.filter(z => z[1] < 0).slice(0, 3), help = G.filter(z => z[1] > 0).reverse().slice(0, 2), mx = Math.max(...[...hurt, ...help].map(z => Math.abs(z[1])), 1);
+      return h2(`${w('hProf')}, ${my(p.m)}`, jm.c.prof) + `<table class="v"><thead><tr><th>Rs Mn</th><th>${w('actual')}</th><th>${w('budget')}</th><th>${w('diff')}</th></tr></thead><tbody>${['sales', 'pbt', 'np'].map(t).join('')}</tbody></table>${p.miss && p.miss.length ? note(`<b class="amb">${w('left')}:</b> ${p.miss.map(esc).join(', ')}.`) : ''}${hurt.length + help.length ? `<h3 class="wy">${w('why')}</h3>${[...hurt, ...help].map(([c, v]) => `<div class="gp"><span>${w('g_' + c)}</span><b class="${v < 0 ? 'red' : 'grn'}">${v > 0 ? '+' : ''}${rk(v)}</b><i class="${v < 0 ? '' : 'up'}" style="width:${Math.abs(v) / mx * 100}%"></i></div>`).join('')}` : ''}`; };
+    const cost = () => L.ra ? h2(`${w('hCost')}, ${my(p.m)}`, jm.c.cost) + `<table class="v"><thead><tr><th></th><th>${w('actual')}</th><th>${w('budget')}</th><th>${w('bench')}</th></tr></thead><tbody>${L.ra.map(([c, a, b, z]) => { const v = q => q == null ? '—' : q.toFixed(1) + '%', base = b || z; return `<tr><td>${w('r_' + c)}</td><td class="${base && a - base >= .3 ? 'neg' : ''}"><b>${v(a)}</b></td><td>${v(b)}</td><td>${v(z)}</td></tr>`; }).join('')}</tbody></table>` : '';
+    const sale = () => { if (!k || !k.b) return ''; if (!k.s) return h2(`${w('hSale')}, ${my(k.m)}`, jm.c.sale) + note(`${w('noSale')}. ${w('budget')}: ${rk(k.b)}.`);
+      const lo = k.s < k.due; return h2(`${w('hSale')}, ${my(k.m)}`, jm.c.sale) + `<div class="mt"><i class="${lo ? 'low' : ''}" style="width:${Math.min(100, k.s / k.b * 100)}%"></i><u style="left:${Math.min(100, k.due / k.b * 100)}%"></u></div><table class="v two"><tbody><tr><td>${w('sofar')} (${nice(k.last)})</td><td>${rk(k.s)}</td></tr><tr><td>${w('should')}</td><td>${rk(k.due)}</td></tr><tr><td>${w('budget')}</td><td>${rk(k.b)}</td></tr><tr><td>${w('est')}${k.n < k.of ? ` (${k.n}/${k.of} ${w('br').toLowerCase()})` : ''}</td><td class="${k.end < k.eb ? 'neg' : ''}">${rk(k.end)}</td></tr></tbody></table>${un ? '' : note(w('lastw'))}`; };
+    const more = (t, v, l) => `<button class="b w" style="margin-top:10px" data-a="${t}" data-v="${v}">${l}</button>`;
+    if (un) {
+      const pt = (H, t, ours) => H.length ? `<h3 class="wy">${w(t)}</h3><table class="v"><thead><tr><th></th><th>${w(ours)}</th><th>${w('others')}</th><th></th></tr></thead><tbody>${H.map(z => `<tr><td>${esc(z[0])}</td><td>${(+z[1]).toLocaleString('en-US')}</td><td>${(+z[2]).toLocaleString('en-US')}</td><td class="${z[3] > 0 && ours === 'paid' ? 'neg' : ''}">${z[3] > 0 ? '+' : '−'}${Math.abs(z[3])}%</td></tr>`).join('')}</tbody></table>` : '';
+      return lang + (sc ? sc.tabs : '') + (J[0].out.length ? h2(w('act')) + J[0].out.sort(ord).map(o => line(o)).join('') : `<p class="none">${w('fine')}</p>`)
+        + sale() + prof() + cost()
+        + ((L.ent || []).length ? h2(w('hData'), J[0].c.data) + `<table class="v two"><tbody>${L.ent.map(e => `<tr><td>${my(e.m)}</td><td class="${e.st !== 'ok' && e.d > 0 ? 'neg' : ''}">${e.st !== 'ok' && e.d <= 0 ? w('notdue') : w(e.st)}${e.st !== 'ok' && e.d > 0 ? `, ${dLate(e.d)}` : ''}${(e.miss || []).length ? `<br><span class="m">${w('missing')}: ${e.miss.map(esc).join(', ')}${e.more ? ` +${e.more}` : ''}</span>` : ''}</td></tr>`).join('')}</tbody></table>` : '')
+        + h2(w('hPrice'), J[0].c.price) + (L.rm.hi.length + L.sp.out.length ? pt(L.rm.hi, 'rmHi', 'paid') + pt(L.sp.out, 'spOut', 'ours') : note([L.rm.n ? '' : `${w('noRm')} (${ml(L.rm.m)})`, L.sp.n ? '' : w('noSp'), L.rm.n || L.sp.n ? w('prOk') : ''].filter(Boolean).join('. ') + '.'))
+        + h2(w('hTask'), J[0].c.task) + (un.lt.length ? un.lt.map(t => taskRow(t, 1)).join('') : note(w('noTask') + '.')) + (isRM() ? '' : more('fig', 'bud', 'See the full budget and actuals'));
+    }
+    const top = all.filter(o => o.st === 'red').sort(ord), seen = {}, first = top.filter(o => (seen[o.x.scope] = (seen[o.x.scope] || 0) + 1) <= 2), show = S.allRed ? top : first.slice(0, 8);
+    const inc = (D.score.find(x => x.kind === 'inc') || { lines: { list: [] } }).lines.list, od = sc.grp ? inc.filter(i => today() > addDays(i.m + '-01', 40).slice(0, 8) + '10') : [];
+    const sev = j => j.out.reduce((a, o) => a + (o.st === 'red' ? 100 : 1), 0);
+    return lang + sc.tabs + h2(w('br')) + `<table class="mx"><thead><tr><th></th>${KS.map(c => `<th>${w(c)}</th>`).join('')}</tr></thead><tbody>${J.sort((a, b) => sev(b) - sev(a)).map(j => `<tr data-a="go" data-v="${j.x.unit_id}" tabindex="0" role="button" aria-label="Open ${esc(j.x.name)}"><td>${esc(j.x.name)}</td>${KS.map(c => `<td>${dot(j.c[c])}</td>`).join('')}</tr>`).join('')}</tbody></table>${note(siOn() ? '✕ ක්‍රියා කරන්න · ! අවධානයෙන් · ✓ හොඳයි · – තවම දත්ත නැත. ශාඛාවක් තෝරන්න.' : `✕ needs action, ! watch, ✓ fine, – nothing to judge yet. Tap a branch for the details. Red starts at ${(L.al || [5, 10])[1]}% worse than budget, watch at ${(L.al || [5, 10])[0]}%.`)}`
+      + (top.length ? h2(`${w('act')} (${top.length})`) + show.map(o => line(o, 1)).join('') + (show.length < top.length ? `<button class="b w" style="margin-top:10px" data-a="allred">${w('all')} (${top.length})</button>` : '') : '')
+      + (od.length ? h2(w('inc'), 'red') + od.map(i => `<div class="gp"><span>${my(i.m)}: ${i.n} approved</span><b class="red">Rs ${(+i.amt).toLocaleString('en-US')}</b></div>`).join('') + note('Approved but not marked as paid by the 10th.') : '')
+      + sale() + prof() + cost();
+  },
   tasks() {
     const L = D.tasks.filter(mine), o = L.filter(open);
     head('My tasks', role() === 'ops' ? 'Yours, and the branch tasks you update' : '', [[o.length, 'to do'], [o.filter(t => left(t.due_date) < 0).length, 'late', 1], [L.filter(t => t.status === 'completed').length, 'done']]);
@@ -168,13 +233,13 @@ function render() {
   if (!Auth.get()) { nav.style.display = 'none'; nav.innerHTML = ''; $('#main').innerHTML = loginHtml(); return; }
   if (!D) { nav.style.display = 'none'; head('SB Planner'); $('#main').innerHTML = S.err ? `<p class="none">${esc(S.err)}</p><button class="b p w" data-a="again">Try again</button><button class="b w" style="margin-top:8px" data-a="out">Sign out</button>` : '<p class="none">Loading…</p>'; return; }
   if (!D.me) { nav.style.display = 'none'; head('SB Planner'); $('#main').innerHTML = '<p class="none">This login has no role yet. Ask the super admin to add you.</p><button class="b w" data-a="out">Sign out</button>'; return; }
-  const n = [['tasks', 'My tasks'], ...(isRM() ? [] : [['team', isM() ? 'Team' : 'Everyone']]), ...(isM() ? [['add', 'Assign']] : []), ...(seesEff() ? [['fig', 'Figures']] : [])];
+  const n = [...(seesScore() && !isRM() ? [['score', 'Score']] : []), ['tasks', 'My tasks'], ...(seesScore() && isRM() ? [['score', 'Score']] : []), ...(isRM() ? [] : [['team', isM() ? 'Team' : 'Everyone']]), ...(isM() ? [['add', 'Assign']] : []), ...(seesEff() ? [['fig', 'Figures']] : [])];
   const FT = seesBud() ? [['bud', 'Budget'], ['week', 'Weekly sales'], ['eff', 'Staff %'], ['rm', 'Raw materials']] : [['eff', 'Staff %']]; if (!FT.some(x => x[0] === S.fig)) S.fig = FT[0][0];
-  if (!n.some(x => x[0] === S.view)) S.view = 'tasks';
-  const sc = [...document.querySelectorAll('.scroll')].map(x => x.scrollLeft); $('#main').innerHTML = S.view === 'fig' ? (FT.length > 1 ? `<div class="sub">${FT.map(([k, l]) => `<button ${S.fig === k ? 'aria-current="page"' : ''} data-a="fig" data-v="${k}">${l}</button>`).join('')}</div>` : '') + (D.at ? V[S.fig]() : '<p class="none">No figures yet. They come by themselves once a director, the operations head or an accountant opens the planner.</p>') + (D.at ? `<p class="m" style="margin-top:22px">Figures sent by the planner ${when(D.at)}.</p>` : '') : V[S.view](); document.querySelectorAll('#main .scroll').forEach((x, i) => { x.scrollLeft = sc[i] || 0; const on = x.querySelector('[aria-pressed="true"]'); if (on && (on.offsetLeft < x.scrollLeft || on.offsetLeft + on.offsetWidth > x.scrollLeft + x.clientWidth)) x.scrollLeft = on.offsetLeft - 16; });
+  if (!n.some(x => x[0] === S.view)) S.view = n[0][0]; // directors and the operations head open on the scoreboard, everyone else on their tasks
+  const sc = [...document.querySelectorAll('.scroll')].map(x => x.scrollLeft); $('#main').innerHTML = S.view === 'fig' ? (FT.length > 1 ? `<div class="sub">${FT.map(([k, l]) => `<button ${S.fig === k ? 'aria-current="page"' : ''} data-a="fig" data-v="${k}">${l}</button>`).join('')}</div>` : '') + (D.at ? V[S.fig]() : '<p class="none">No figures yet. They come by themselves once a director, the operations head or an accountant opens the planner.</p>') + (D.at ? `<p class="m" style="margin-top:22px">Figures sent by the planner ${when(D.at)}.</p>` : '') : V[S.view]() + (S.view === 'score' && D.at ? `<p class="m" style="margin-top:22px">${w('sent')} ${when(D.at)}.</p>` : ''); document.querySelectorAll('#main .scroll').forEach((x, i) => { x.scrollLeft = sc[i] || 0; const on = x.querySelector('[aria-pressed="true"]'); if (on && (on.offsetLeft < x.scrollLeft || on.offsetLeft + on.offsetWidth > x.scrollLeft + x.clientWidth)) x.scrollLeft = on.offsetLeft - 16; });
   const bd = { tasks: D.tasks.filter(t => mine(t) && tone(t)).length, team: forOk().length };
   nav.style.display = n.length > 1 ? '' : 'none'; nav.innerHTML = n.map(([k, l]) => `<button class="${k === 'add' ? 'plus' : ''}" ${S.view === k ? 'aria-current="page"' : ''} data-a="${k === 'add' ? 'add' : 'view'}" data-v="${k}">${ic(k)}${l}${bd[k] ? `<em>${bd[k]}</em>` : ''}</button>`).join('');
-  try { localStorage.setItem(VIEWK, JSON.stringify({ by: S.by, eb: S.eb, fig: S.fig, rb: S.rb })); } catch (e) { /* ignore */ }
+  try { localStorage.setItem(VIEWK, JSON.stringify({ by: S.by, eb: S.eb, fig: S.fig, rb: S.rb, lang: S.lang })); } catch (e) { /* ignore */ }
 }
 
 // ---------- Panels ----------
@@ -223,7 +288,7 @@ const A = {
     const task = { title: d.t, title_si: k === 'p:' ? null : d.si, description: d.note, due_date: d.due, start_date: today(), priority: d.hi ? 'high' : 'normal', proof_needed: d.proof, needs_approval: k === 'p:' && !!d.cf, confirm_by: k === 'p:' && d.cf === 'ops' ? 'ops' : null, ...(k === 'p:' ? { assign_type: 'staff', assignee: id, branch_id: d.br || null } : k === 'm:' ? { assign_type: 'branch', branch_id: d.br, person_id: id } : { assign_type: 'branch', branch_id: id }) };
     await act(async () => { await rpc('app_task_create', { task }); S.d = null; S.view = 'team'; }, 'Task assigned');
   },
-  rg(v) { S.rg = v; S.un = ''; render(); }, un(v) { S.un = v; render(); }, pct(v) { S.pct = !!v; render(); }, by(v) { S.by = v; render(); }, eb(v) { S.eb = v; render(); }, rb(v) { S.rb = v; render(); }, fig(v) { S.fig = v; render(); scrollTo(0, 0); }, go(v) { S.rg = uOf(v).region_id; S.un = v; render(); scrollTo(0, 0); },
+  rg(v) { S.rg = v; S.un = ''; render(); }, un(v) { S.un = v; render(); }, pct(v) { S.pct = !!v; render(); }, by(v) { S.by = v; render(); }, eb(v) { S.eb = v; render(); }, rb(v) { S.rb = v; render(); }, fig(v) { S.view = 'fig'; S.fig = v; render(); scrollTo(0, 0); }, lang(v) { S.lang = v; render(); }, allred() { S.allRed = true; render(); }, go(v) { S.rg = uOf(v).region_id; S.un = v; render(); scrollTo(0, 0); },
   me() { show(esc(D.me.name), `<p class="m">${esc({ director: 'Super admin', exec: 'Director', ops: 'Operations head', accountant: 'Head office accountant', hr: 'HR executive', marketing: 'Marketing', bm: 'Branch manager', rm: 'Regional manager' }[role()])}${D.me.place ? ', ' + esc(D.me.place) : ''}</p><button class="b w" style="margin-top:14px" data-a="reload">Refresh</button>${ask ? '<button class="b p w" style="margin-top:8px" data-a="install">Install on this phone</button>' : ''}<form id="np"><label class="f">Change my password<input type="password" id="np-1" autocomplete="new-password" minlength="8" placeholder="New password, at least 8 characters" required></label><label class="f">Type it again<input type="password" id="np-2" autocomplete="new-password" minlength="8" required></label><p class="err" id="er" role="alert"></p><button class="b w" style="margin-top:8px">Change password</button></form>`, '<button class="b w" data-a="out">Sign out</button>'); },
   async reload() { dlg.close(); await refresh(); if (!S.off) toast('Up to date'); }, async install() { if (!ask) return; ask.prompt(); await ask.userChoice; ask = null; dlg.close(); }
 };
