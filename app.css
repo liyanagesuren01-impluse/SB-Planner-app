@@ -62,3 +62,6 @@ table.mx{margin-top:8px}table.mx th,table.mx td{text-align:center;padding:9px 0}
 .is{display:flex;gap:10px;align-items:flex-start;color:inherit;opacity:1}.is[disabled]{cursor:default}.pp.is>span{display:block;flex:1}.is strong{display:block;font-weight:600}
 .wy{font-size:15px;margin:14px 0 2px}.gp{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}.gp i{flex-basis:auto;height:6px;border-radius:3px;background:var(--red)}.gp i.up{background:var(--act)}.gp::before{content:'';order:1;flex-basis:100%}.gp i{order:2}b.red{color:var(--red)}.grn{color:var(--act)}
 table.two td:first-child{width:52%}
+
+/* the phone's own file button cannot be put in Sinhala, so ours stands in front of it */
+.fb{display:grid;place-items:center;min-height:48px;margin-top:4px}.f input.hid{position:absolute;width:1px;height:1px;min-height:0;opacity:0;padding:0}.f:focus-within .fb{outline:3px solid var(--act);outline-offset:2px}
